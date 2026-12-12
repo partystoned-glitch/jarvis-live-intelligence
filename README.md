@@ -1,6 +1,6 @@
 # JARVIS Live Intelligence
 
-Private, read-only Google research integration for Home Assistant. Backend 0.1.1; WebSocket protocol 1.
+Private, read-only Google research integration for Home Assistant. Backend 0.1.6; WebSocket protocol 1.
 
 **Development preview: do not install until the full repository checks have succeeded and the owner has reviewed the version.** Local unit tests do not establish compatibility with a running Home Assistant installation, real Google OAuth or Gemini.
 
@@ -20,6 +20,10 @@ Home Assistant 2026.11 or later: Settings > Marketplace > Add from link, enter t
 4. Add the JARVIS integration. Select your personal, active administrator account, supply a Gemini API key and a model ID available to your API project, and explicitly consent to relevant source content being processed by Gemini. Usage may incur charges. Finish Google sign-in with the three read-only scopes. Repeat for a second account if desired. The existing Google AI integration is not automatically reused.
 5. The integration provides WebSocket commands jarvis_live/status and jarvis_live/research. Test status first, then a non-confidential question. Verify answers against source links. Remove/reconnect any account whose credentials expire.
 
+## Optional contact synchronization (0.1.6)
+
+Enable Google People API in the existing Google Cloud OAuth project. In Home Assistant, open the existing JARVIS Live Intelligence account entry and choose Reconfigure. Enable contact synchronization and sign in with the same Google account. Grant the additional contacts.readonly permission. Existing research permissions remain required. No contacts are sent to Gemini by this feature. An hourly sync stores names and postal addresses in private Home Assistant storage (not encrypted at rest by the integration). The owner-only WebSocket status/search/refresh commands expose current results; stale or failed data are not returned by search. Disabling consent removes the local snapshot; Google account-level access can also be revoked in Google account settings. Protect HA backups and use a personal admin account. Google Maps saved-place synchronization is separate and not yet available.
+
 ## Privacy and limitations
 
 Only the selected HA administrator may use their connected Google accounts. This is not voice authentication: do not use that account on an unattended shared device. Google and Gemini credentials remain in Home Assistant configuration storage. Protect backups and access to that storage. The integration sends relevant retrieved source contents and selected PDF attachments to Gemini with explicit consent; it does not persist live results itself. The caller and speech provider may process or store returned text. AI-generated answers can be incomplete or incorrect.
@@ -30,7 +34,7 @@ No personal configuration, credentials, mailbox content or private dashboard ass
 
 ## Development
 
-Run `python -m unittest -v test_research test_release`. Test data are synthetic. Review the code, CI and release notes before deploying. Real Home Assistant/OAuth/API tests are still required. Use a reviewed release and a backup for rollback rather than arbitrary remote code execution.
+Run `python -m unittest -v test_research test_release test_memory test_geo_sync`. Test data are synthetic. Review the code, CI and release notes before deploying. Real Home Assistant/OAuth/API tests are still required. Use a reviewed release and a backup for rollback rather than arbitrary remote code execution.
 
 References:
 - https://developers.home-assistant.io/docs/core/platform/application_credentials/
