@@ -9,8 +9,20 @@
           "owner": "Persönlicher HA-Administrator",
           "gemini_key": "Gemini API-Schlüssel",
           "model": "Gemini Modell-ID",
-          "consent": "Ich erlaube die Übertragung relevanter Quellen an Gemini und akzeptiere mögliche API-Kosten."
+          "consent": "Ich erlaube die Übertragung relevanter Quellen an Gemini und akzeptiere mögliche API-Kosten.",
+          "contacts_consent": "Kontaktnamen und Anschriften stündlich synchronisieren (nur Lesen, lokal in Home Assistant gespeichert)"
         }
+      },
+      "reconfigure": {
+        "title": "Google-Kontaktfreigabe",
+        "description": "Kontaktsynchronisierung ein- oder ausschalten. Melde dich mit demselben Google-Konto an. Die bestehenden Rechercheberechtigungen bleiben unverändert.",
+        "data": {
+          "contacts_consent": "Kontaktnamen und Anschriften stündlich synchronisieren (nur Lesen, lokal in Home Assistant gespeichert)"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Google-Freigabe erneuern",
+        "description": "Melde dich mit dem bereits verbundenen Konto an."
       }
     },
     "error": {
@@ -22,7 +34,10 @@
       "incomplete_scopes": "Google hat nicht alle Leserechte oder keinen Refresh-Token erteilt.",
       "consent_required": "Freigabe fehlt.",
       "cannot_connect": "Google-Konto konnte nicht geprüft werden.",
-      "already_configured": "Dieses Google-Konto ist bereits verbunden."
+      "already_configured": "Dieses Google-Konto ist bereits verbunden.",
+      "unique_id_mismatch": "Bitte verwende das ursprünglich verbundene Google-Konto.",
+      "reconfigure_successful": "Google-Freigabe aktualisiert.",
+      "reauth_successful": "Google-Freigabe erneuert."
     }
   },
   "application_credentials": {

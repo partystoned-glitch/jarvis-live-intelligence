@@ -5,6 +5,8 @@ import voluptuous as vol
 from homeassistant.helpers import config_entry_oauth2_flow, selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .const import DOMAIN, SCOPES, DEFAULT_MODEL
+from .geo_sync import CONTACT_SCOPE
+from homeassistant.config_entries import SOURCE_REAUTH, SOURCE_RECONFIGURE
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -19,10 +21,35 @@ class OAuth2FlowHandler(config_entry_oauth2_flow.AbstractOAuth2FlowHandler, doma
 
     @property
     def extra_authorize_data(self):
-        return {"scope": " ".join(sorted(SCOPES)), "access_type": "offline", "prompt": "consent select_account"}
+        scopes = SCOPES | ({CONTACT_SCOPE} if self._settings and self._settings.get("contacts_consent") else set())
+        return {"scope": " ".join(sorted(scopes)), "access_type": "offline", "prompt": "consent select_account"}
 
     async def async_step_user(self, user_input=None):
         return await self.async_step_owner(user_input)
+
+    async def async_step_reconfigure(self, user_input=None):
+        entry = self._get_reconfigure_entry()
+        if user_input is None:
+            return self.async_show_form(step_id="reconfigure", data_schema=vol.Schema({
+                vol.Required("contacts_consent", default=entry.data.get("contacts_consent", False)): bool,
+            }))
+        return await self._renew_entry(entry, user_input["contacts_consent"] is True)
+
+    async def async_step_reauth(self, entry_data):
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(self, user_input=None):
+        if user_input is None:
+            return self.async_show_form(step_id="reauth_confirm", data_schema=vol.Schema({}))
+        entry = self._get_reauth_entry()
+        return await self._renew_entry(entry, entry.data.get("contacts_consent") is True)
+
+    async def _renew_entry(self, entry, contacts_consent):
+        owner = await self.hass.auth.async_get_user(entry.data.get("owner", ""))
+        if not owner or not owner.is_active or not owner.is_admin or owner.system_generated or entry.data.get("consent") is not True:
+            return self.async_abort(reason="consent_required")
+        self._settings = {"owner": owner.id, "gemini_key": entry.data["gemini_key"], "model": entry.data["model"], "consent": True, "contacts_consent": contacts_consent}
+        return await super().async_step_user()
 
     async def async_step_owner(self, user_input=None):
         users = {u.id: u.name or u.id for u in await self.hass.auth.async_get_users()
@@ -39,20 +66,22 @@ class OAuth2FlowHandler(config_entry_oauth2_flow.AbstractOAuth2FlowHandler, doma
             elif not key or not re.fullmatch(r"gemini-[a-zA-Z0-9._-]{1,70}", model):
                 errors["base"] = "invalid_model"
             else:
-                self._settings = {"owner": owner, "gemini_key": key, "model": model, "consent": True}
+                self._settings = {"owner": owner, "gemini_key": key, "model": model, "consent": True, "contacts_consent": user_input.get("contacts_consent") is True}
                 return await super().async_step_user()
         return self.async_show_form(step_id="owner", data_schema=vol.Schema({
             vol.Required("owner"): vol.In(users),
             vol.Required("gemini_key"): selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)),
             vol.Required("model", default=DEFAULT_MODEL): str,
             vol.Required("consent", default=False): bool,
+            vol.Optional("contacts_consent", default=False): bool,
         }), errors=errors)
 
     async def async_oauth_create_entry(self, data):
         if not self._settings:
             return self.async_abort(reason="consent_required")
         token = data.get("token", {})
-        if not SCOPES.issubset(set(str(token.get("scope", "")).split())) or not token.get("refresh_token"):
+        required = SCOPES | ({CONTACT_SCOPE} if self._settings.get("contacts_consent") else set())
+        if not required.issubset(set(str(token.get("scope", "")).split())) or not token.get("refresh_token"):
             return self.async_abort(reason="incomplete_scopes")
         try:
             async with async_get_clientsession(self.hass).get(
@@ -68,5 +97,11 @@ class OAuth2FlowHandler(config_entry_oauth2_flow.AbstractOAuth2FlowHandler, doma
         if not email or "@" not in email:
             return self.async_abort(reason="cannot_connect")
         await self.async_set_unique_id(email.lower())
+        if self.source in (SOURCE_REAUTH, SOURCE_RECONFIGURE):
+            entry = self._get_reauth_entry() if self.source == SOURCE_REAUTH else self._get_reconfigure_entry()
+            self._abort_if_unique_id_mismatch()
+            if email.lower() != str(entry.data.get("email", "")).lower():
+                return self.async_abort(reason="unique_id_mismatch")
+            return self.async_update_reload_and_abort(entry, data_updates={**data, **self._settings, "email": email})
         self._abort_if_unique_id_configured()
         return self.async_create_entry(title=email, data={**data, **self._settings, "email": email})

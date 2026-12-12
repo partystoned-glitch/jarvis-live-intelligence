@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.6 - GEO SYNC / Build 124
+
+- Optional Google People read-only scope and same-account reconfiguration.
+- Hourly contact synchronization, incremental changes and deletions, private HA storage and authenticated address search/status.
+- No contacts sent to Gemini by this feature. Contact sync disabled by default; local snapshot removed when disabled.
+- Google Maps saved-place synchronization is not included. Live Google OAuth and Home Assistant validation still required.
+
 ## 0.1.1 - Build 102
 
 - Prepared versioned repository and native Home Assistant Marketplace installation/update workflow.

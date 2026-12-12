@@ -9,8 +9,20 @@
           "owner": "Personal HA administrator",
           "gemini_key": "Gemini API key",
           "model": "Gemini model ID",
-          "consent": "I allow relevant source material to be sent to Gemini and accept possible API costs."
+          "consent": "I allow relevant source material to be sent to Gemini and accept possible API costs.",
+          "contacts_consent": "Synchronize contact names and addresses hourly (read-only, stored locally in Home Assistant)"
         }
+      },
+      "reconfigure": {
+        "title": "Google contact permissions",
+        "description": "Enable or disable contact synchronization. Sign in with the same Google account. Research permissions remain unchanged.",
+        "data": {
+          "contacts_consent": "Synchronize contact names and addresses hourly (read-only, stored locally in Home Assistant)"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Renew Google authorization",
+        "description": "Sign in with the existing account."
       }
     },
     "error": {
@@ -22,7 +34,10 @@
       "incomplete_scopes": "Google did not grant all read-only scopes or a refresh token.",
       "consent_required": "Consent missing.",
       "cannot_connect": "Google account could not be verified.",
-      "already_configured": "This Google account is already connected."
+      "already_configured": "This Google account is already connected.",
+      "unique_id_mismatch": "Please use the originally connected Google account.",
+      "reconfigure_successful": "Google authorization updated.",
+      "reauth_successful": "Google authorization renewed."
     }
   },
   "application_credentials": {
