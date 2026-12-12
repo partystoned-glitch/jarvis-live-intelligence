@@ -9,6 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
@@ -17,4 +19,44 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: home-assistant/actions/hassfest@master
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [local-tests, hassfest]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Publish explicitly requested validated version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if ! git diff --name-only "$BEFORE" "$GITHUB_SHA" | grep -Fxq .github/release-request.json; then
+            echo "No new release request; not publishing."
+            exit 0
+          fi
+          python - <<'PY'
+          import json, pathlib, re
+          request = json.loads(pathlib.Path(".github/release-request.json").read_text())
+          manifest = json.loads(pathlib.Path("custom_components/jarvis_live/manifest.json").read_text())
+          version = request["version"]
+          assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
+          assert version == manifest["version"]
+          assert request["channel"] == "prerelease"
+          pathlib.Path("/tmp/jarvis-version").write_text(version)
+          pathlib.Path("/tmp/jarvis-release-notes").write_text(request["notes"])
+          PY
+          version="$(cat /tmp/jarvis-version)"
+          if gh release view "$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Version already exists; not overwriting."
+            exit 0
+          fi
+          gh release create "$version" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "JARVIS Live Intelligence $version (test release)" --notes-file /tmp/jarvis-release-notes
