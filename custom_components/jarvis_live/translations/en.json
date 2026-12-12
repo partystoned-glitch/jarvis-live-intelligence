@@ -1,0 +1,31 @@
+{
+  "title": "JARVIS Live Intelligence",
+  "config": {
+    "step": {
+      "owner": {
+        "title": "Private live research",
+        "description": "Choose your personal, non-shared Home Assistant administrator account. Relevant email and document contents are sent to the Gemini API for analysis; costs and data processing depend on the API project. No device actions, read-only access. Enter the API key only here.",
+        "data": {
+          "owner": "Personal HA administrator",
+          "gemini_key": "Gemini API key",
+          "model": "Gemini model ID",
+          "consent": "I allow relevant source material to be sent to Gemini and accept possible API costs."
+        }
+      }
+    },
+    "error": {
+      "consent_required": "Personal account and explicit consent required.",
+      "invalid_model": "API key or model ID missing."
+    },
+    "abort": {
+      "no_owner": "No personal administrator available.",
+      "incomplete_scopes": "Google did not grant all read-only scopes or a refresh token.",
+      "consent_required": "Consent missing.",
+      "cannot_connect": "Google account could not be verified.",
+      "already_configured": "This Google account is already connected."
+    }
+  },
+  "application_credentials": {
+    "description": "Create a Google OAuth web client with the redirect URI in the installation instructions. Enable the Gmail, Calendar and Drive APIs."
+  }
+}
