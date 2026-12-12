@@ -1,0 +1,5 @@
+{
+  "version": "0.1.1",
+  "channel": "prerelease",
+  "notes": "First controlled test release of JARVIS Live Intelligence for Home Assistant. Read-only Gmail, Calendar and Drive research; personal administrator binding, explicit Gemini consent, and bounded source processing. Python unit tests and Hassfest are required before publication. Real Home Assistant installation, Google OAuth and Gemini live requests have not been verified. Make a backup; use only for controlled testing. No automatic installation."
+}
