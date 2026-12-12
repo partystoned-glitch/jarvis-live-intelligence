@@ -1,5 +1,5 @@
 {
-  "version": "0.1.2",
+  "version": "0.1.3",
   "channel": "prerelease",
-  "notes": "Memory Core V1: opt-in by installing this requested update; local owner/account-scoped SQLite source index and bounded response cache. Gmail history invalidates cached answers on mailbox changes; Drive/calendar queries remain live, previously indexed Drive text reused only with same modifiedTime. Searchable local source metadata, status and clear endpoints. 30-day retention and size limits. No bulk import, PDF binaries, passwords, tokens or automatic background indexing; sensitive-term filtering is best effort. Local disk and HA backups may contain private indexed text. Requires real HA update and live verification after CI."
+  "notes": "Durable local source index, no age/count eviction, FTS5 with fallback, disk reserve and storage status. 5000 expiring cache entries. No full mailbox import or background synchronization yet. HA update and live verification required."
 }

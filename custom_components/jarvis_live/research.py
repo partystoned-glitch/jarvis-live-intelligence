@@ -331,6 +331,10 @@ async def research(client, accounts, query, memory=None, refresh=False):
         raise ResearchError("KI lieferte keinen Antworttext.")
     output = {"answer": answer, "sources": sources, "warnings": sorted(ev.warnings), "finished_at": datetime.now(TZ).isoformat(), "memory":{"mode":"live"}}
     # Calendar and Drive may change independently of Gmail history. Keep answers involving them live.
+    if memory:
+        storage = await memory.call("storage")
+        if storage and storage["storage_state"] != "ok":
+            output["warnings"].append("Lokaler Speicher knapp. Bei Unterschreiten der Reserve pausiert das Indexwachstum; Live-Recherche bleibt verfügbar.")
     if memory and fingerprint and not plan["calendar"] and not plan["drive"]:
         await memory.call("put_answer", query, fingerprint, output)
     return output

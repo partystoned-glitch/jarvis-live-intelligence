@@ -47,3 +47,41 @@ class MemoryTests(unittest.TestCase):
         with self.mem.connect() as db:
             db.execute("UPDATE answers SET expires=0")
         self.assertIsNone(self.mem.get_answer("Wer ist mein Arbeitgeber?","h"))
+
+    def test_long_retention_and_migration(self):
+        doc={"title":"Testvertrag","date":"2026-01-01","url":"https://drive.google.com/open?id=test","text":"historische Quelle"}
+        self.mem.put_doc("a","drive","old","rev",doc)
+        with self.mem.connect() as db:
+            db.execute("UPDATE documents SET used=0,indexed=0")
+        self.mem.prepare()
+        self.assertEqual(self.mem.get_doc("a","drive","old","rev"),doc)
+        self.assertEqual(len(self.mem.search("historische")),1)
+        self.assertIsNone(self.mem.status()["max_documents"])
+        self.assertIsNone(self.mem.status()["retention_days"])
+    def test_disk_policy(self):
+        from unittest.mock import patch
+        total=32*1024*m.MIB
+        self.assertEqual(m.storage_policy(total,100*m.MIB)["storage_state"],"paused")
+        self.assertEqual(m.storage_policy(total,2000*m.MIB)["storage_state"],"warning")
+        self.assertEqual(m.storage_policy(total,8000*m.MIB)["storage_state"],"ok")
+        doc={"title":"Test","text":"Wissen"}
+        self.mem.put_doc("a","gmail","old","rev",doc)
+        with patch.object(self.mem,"can_grow",return_value=False):
+            self.mem.put_doc("a","gmail","new","rev",doc)
+            self.assertEqual(self.mem.status()["indexed"],1)
+        self.mem.put_doc("a","gmail","new","rev",doc)
+        self.assertEqual(self.mem.status()["indexed"],2)
+    def test_search_update_and_clear(self):
+        self.mem.put_doc("a","drive","id","r1",{"title":"Vertrag","text":"altbegriff"})
+        self.mem.put_doc("a","drive","id","r2",{"title":"Vertrag","text":"neubegriff"})
+        self.assertEqual(self.mem.search("altbegriff"),[])
+        self.assertEqual(len(self.mem.search("neubegriff")),1)
+        self.mem.clear()
+        self.assertEqual(self.mem.search("neubegriff"),[])
+    def test_more_than_2000_sources(self):
+        with self.mem.connect() as db:
+            db.executemany("INSERT INTO documents VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                [("scope1","a","gmail",str(i),"r","Test","2026-01-01","","Testwissen",0,0) for i in range(2500)])
+        self.mem.put_doc("a","gmail","new","r",{"title":"Test","text":"neu"})
+        self.mem.prepare()
+        self.assertEqual(self.mem.status()["indexed"],2501)
