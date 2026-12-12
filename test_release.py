@@ -39,7 +39,7 @@ class ReleaseTests(unittest.TestCase):
                 for arg in n.args:
                     if isinstance(arg, ast.Dict):
                         commands.extend(v.value for v in arg.values if isinstance(v, ast.Constant) and isinstance(v.value,str))
-        self.assertEqual(set(commands), {'jarvis_live/status', 'jarvis_live/research', 'jarvis_live/memory_status', 'jarvis_live/memory_search', 'jarvis_live/memory_clear'})
+        self.assertEqual(set(commands), {'jarvis_live/status', 'jarvis_live/research', 'jarvis_live/memory_status', 'jarvis_live/memory_search', 'jarvis_live/memory_clear', 'jarvis_live/contacts_status', 'jarvis_live/contacts_search', 'jarvis_live/contacts_refresh'})
 
     def test_readonly_scopes(self):
         tree = ast.parse((COMP/'const.py').read_text())
