@@ -34,6 +34,8 @@ async def async_setup_entry(hass, entry):
         runtime = ContactsRuntime(hass, entry, session)
         hass.data[DOMAIN]["contacts"][entry.entry_id] = runtime
         await runtime.start()
+    else:
+        await remove_contacts(hass, entry)
     return True
 
 async def async_unload_entry(hass, entry):
