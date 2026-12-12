@@ -4,10 +4,13 @@ import time
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import callback
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import config_entry_oauth2_flow
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .const import DOMAIN, BACKEND_VERSION
 from .research import research, ResearchError
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 async def async_setup(hass, config):
     hass.data.setdefault(DOMAIN, {"entries": {}, "busy": set(), "last": {}})

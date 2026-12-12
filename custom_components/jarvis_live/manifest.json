@@ -1,17 +1,17 @@
 {
   "domain": "jarvis_live",
   "name": "JARVIS Live Intelligence",
-  "version": "0.1.1",
+  "codeowners": [
+    "@partystoned-glitch"
+  ],
   "config_flow": true,
   "dependencies": [
     "application_credentials"
   ],
   "documentation": "https://github.com/partystoned-glitch/jarvis-live-intelligence",
-  "issue_tracker": "https://github.com/partystoned-glitch/jarvis-live-intelligence/issues",
-  "codeowners": [
-    "@partystoned-glitch"
-  ],
-  "iot_class": "cloud_polling",
   "integration_type": "service",
-  "requirements": []
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/partystoned-glitch/jarvis-live-intelligence/issues",
+  "requirements": [],
+  "version": "0.1.1"
 }
