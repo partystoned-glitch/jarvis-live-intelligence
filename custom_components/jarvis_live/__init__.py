@@ -9,6 +9,7 @@ from homeassistant.helpers import config_entry_oauth2_flow
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .const import DOMAIN, BACKEND_VERSION
 from .research import research, ResearchError
+from .memory import Memory, AsyncMemory, digest
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -16,6 +17,9 @@ async def async_setup(hass, config):
     hass.data.setdefault(DOMAIN, {"entries": {}, "busy": set(), "last": {}})
     websocket_api.async_register_command(hass, ws_status)
     websocket_api.async_register_command(hass, ws_research)
+    websocket_api.async_register_command(hass, ws_memory_status)
+    websocket_api.async_register_command(hass, ws_memory_search)
+    websocket_api.async_register_command(hass, ws_memory_clear)
     return True
 
 async def async_setup_entry(hass, entry):
@@ -41,7 +45,74 @@ def ws_status(hass, connection, msg):
     entries = owned(hass, connection)
     connection.send_result(msg["id"], {"version": 1, "backend_version": BACKEND_VERSION, "ready": bool(entries), "accounts": len(entries), "read_only": True})
 
-@websocket_api.websocket_command({vol.Required("type"): "jarvis_live/research", vol.Required("query"): vol.All(str, vol.Length(min=1, max=1200))})
+def memory_for(hass, owner, entries):
+    scope = digest("|".join(sorted(e.entry_id+":"+e.data.get("email","") for e,_ in entries)))
+    path = hass.config.path(".storage","jarvis_memory_"+digest(owner)+".sqlite")
+    return AsyncMemory(hass,Memory(path,scope))
+
+async def async_remove_entry(hass, entry):
+    owner = entry.data.get("owner")
+    if owner:
+        mem = memory_for(hass,owner,[])
+        await mem.call("clear")
+
+@websocket_api.websocket_command({vol.Required("type"): "jarvis_live/memory_status"})
+@websocket_api.async_response
+async def ws_memory_status(hass, connection, msg):
+    entries = owned(hass,connection)
+    if not entries:
+        connection.send_error(msg["id"],"unauthorized","Persönlicher Zugriff nicht eingerichtet.")
+        return
+    mem = memory_for(hass,connection.user.id,entries)
+    await mem.call("prepare")
+    result = await mem.call("status")
+    if result is None:
+        connection.send_error(msg["id"],"memory_failed","Lokaler Index nicht verfügbar.")
+        return
+    if {e.entry_id for e,_ in entries} != {e.entry_id for e,_ in owned(hass,connection)}:
+        connection.send_error(msg["id"],"unauthorized","Zugriff geändert.")
+        return
+    connection.send_result(msg["id"],{"version":1,**result})
+
+@websocket_api.websocket_command({vol.Required("type"): "jarvis_live/memory_search",vol.Required("query"):vol.All(str,vol.Length(min=1,max=160))})
+@websocket_api.async_response
+async def ws_memory_search(hass, connection, msg):
+    entries = owned(hass,connection)
+    if not entries:
+        connection.send_error(msg["id"],"unauthorized","Persönlicher Zugriff nicht eingerichtet.")
+        return
+    mem = memory_for(hass,connection.user.id,entries)
+    rows = await mem.call("search",msg["query"])
+    if rows is None or {e.entry_id for e,_ in entries} != {e.entry_id for e,_ in owned(hass,connection)}:
+        connection.send_error(msg["id"],"memory_failed","Index nicht verfügbar oder Zugriff geändert.")
+        return
+    connection.send_result(msg["id"],{"version":1,"sources":rows,"notice":"Lokale Indexeinträge, nicht live auf Änderungen oder Löschung geprüft."})
+
+@websocket_api.websocket_command({vol.Required("type"): "jarvis_live/memory_clear",vol.Required("confirm"):True})
+@websocket_api.async_response
+async def ws_memory_clear(hass, connection, msg):
+    entries = owned(hass,connection)
+    if not entries:
+        connection.send_error(msg["id"],"unauthorized","Persönlicher Zugriff nicht eingerichtet.")
+        return
+    state=hass.data[DOMAIN]
+    owner=connection.user.id
+    if owner in state["busy"]:
+        connection.send_error(msg["id"],"busy","Recherche läuft. Danach erneut versuchen.")
+        return
+    state["busy"].add(owner)
+    try:
+        mem=memory_for(hass,owner,entries)
+        await mem.call("clear")
+        status=await mem.call("status")
+        if status is None or status["indexed"] or status["cached_answers"]:
+            connection.send_error(msg["id"],"memory_failed","Löschen nicht bestätigt.")
+        else:
+            connection.send_result(msg["id"],{"version":1,"cleared":True})
+    finally:
+        state["busy"].discard(owner)
+
+@websocket_api.websocket_command({vol.Required("type"): "jarvis_live/research", vol.Required("query"): vol.All(str, vol.Length(min=1, max=1200)), vol.Optional("refresh", default=False): bool})
 @websocket_api.async_response
 async def ws_research(hass, connection, msg):
     entries = owned(hass, connection)
@@ -63,12 +134,16 @@ async def ws_research(hass, connection, msg):
             for entry, session in entries:
                 try:
                     await session.async_ensure_token_valid()
-                    accounts.append((entry.data, session.token["access_token"]))
+                    accounts.append(({**entry.data, "_entry_id":entry.entry_id}, session.token["access_token"]))
                 except Exception:
                     warnings.append("Mindestens ein Google-Konto konnte nicht angemeldet werden.")
             if not accounts:
                 raise ResearchError("Keines der verknüpften Google-Konten ist erreichbar. Anmeldung prüfen.")
-            result = await research(async_get_clientsession(hass), accounts, msg["query"])
+            mem = None
+            if len(accounts) == len(entries):
+                mem = memory_for(hass,user_id,entries)
+                await mem.call("prepare")
+            result = await research(async_get_clientsession(hass), accounts, msg["query"], mem, msg.get("refresh",False))
             result["warnings"] = sorted(set(result.get("warnings", []) + warnings))
             # Recheck access after I/O: removal of an account must not reveal stale private data.
             if {e.entry_id for e, _ in entries} != {e.entry_id for e, _ in owned(hass, connection)}:

@@ -138,7 +138,7 @@ class Evidence:
         else:
             self.warnings.add("PDF-Anhang wegen Größen- oder Mengenlimit nicht vollständig gelesen.")
 
-async def mail_read(client, token, email, query, evidence, seen, attachments):
+async def mail_read(client, token, email, query, evidence, seen, attachments, memory=None, account=None):
     # Explicitly exclude trash and spam; no mutation endpoints are used.
     data = await get_json(client, token, GMAIL + "/messages", {"q": f"({query}) -in:trash -in:spam", "maxResults": 6})
     if data.get("nextPageToken"):
@@ -148,6 +148,11 @@ async def mail_read(client, token, email, query, evidence, seen, attachments):
         if mid in seen or len(evidence.docs) >= MAX_DOCS:
             continue
         seen.add(mid)
+        if memory and account and not attachments:
+            cached = await memory.call("get_doc", account, "gmail", mid, "immutable-no-attachments")
+            if cached:
+                evidence.add(cached["title"], cached["date"], cached["url"], cached["text"])
+                continue
         msg = await get_json(client, token, GMAIL + "/messages/" + mid, {"format": "full"})
         payload = msg.get("payload", {})
         headers = {h.get("name", "").lower(): h.get("value", "") for h in payload.get("headers", [])}
@@ -171,6 +176,8 @@ async def mail_read(client, token, email, query, evidence, seen, attachments):
         url = "https://mail.google.com/mail/u/?" + urlencode({"authuser": email}) + "#all/" + mid
         body = "\n".join(plaintext or htmls) or msg.get("snippet", "")
         sid = evidence.add(headers.get("subject", "E-Mail"), headers.get("date", ""), url, "Absender: " + headers.get("from", "") + "\n" + body)
+        if memory and account and sid and not attached:
+            await memory.call("put_doc", account, "gmail", mid, "immutable-no-attachments", evidence.docs[-1])
         if attached and not attachments:
             evidence.warnings.add("Anhänge vorhanden, für diese Anfrage nicht abgerufen.")
         for p in attached if attachments else []:
@@ -195,7 +202,7 @@ async def mail_read(client, token, email, query, evidence, seen, attachments):
             else:
                 evidence.add(p.get("filename", "Textanhang"), headers.get("date", ""), url, decoded.decode("utf-8", "replace"))
 
-async def calendar_read(client, token, interval, evidence):
+async def calendar_read(client, token, interval, evidence, memory=None, account=None):
     calendars = await get_json(client, token, CAL + "/users/me/calendarList", {"maxResults": 50})
     if calendars.get("nextPageToken"):
         evidence.warnings.add("Kalenderliste gekürzt.")
@@ -215,9 +222,11 @@ async def calendar_read(client, token, interval, evidence):
         # One source per calendar: keep an accurate count even if long details are truncated.
         rows = [e for e in events.get("items", []) if e.get("status") != "cancelled"]
         text = f"Abgerufene Termine: {len(rows)}\n" + "\n".join(json.dumps({k:e.get(k) for k in ("summary","start","end","location","description","status")}, ensure_ascii=False) for e in rows)
-        evidence.add(cal.get("summary", "Kalender"), interval["timeMin"][:10], "https://calendar.google.com/calendar/", text)
+        sid = evidence.add(cal.get("summary", "Kalender"), interval["timeMin"][:10], "https://calendar.google.com/calendar/", text)
+        if memory and account and sid:
+            await memory.call("put_doc", account, "calendar", str(cal["id"])+json.dumps(interval,sort_keys=True), datetime.now(TZ).isoformat(), evidence.docs[-1])
 
-async def drive_read(client, token, term, evidence, seen):
+async def drive_read(client, token, term, evidence, seen, memory=None, account=None):
     literal = term.replace("\\", "\\\\").replace("'", "\\'")
     results = await get_json(client, token, DRIVE + "/files", {"q": f"trashed = false and (name contains '{literal}' or fullText contains '{literal}')", "fields": "nextPageToken,files(id,name,mimeType,modifiedTime,size)", "pageSize": 5, "orderBy": "modifiedTime desc"})
     if results.get("nextPageToken"):
@@ -229,6 +238,12 @@ async def drive_read(client, token, term, evidence, seen):
         seen.add(fid)
         mime = f.get("mimeType", "")
         url = "https://drive.google.com/open?id=" + fid
+        revision = f.get("modifiedTime")
+        if memory and account and revision and mime in ("application/vnd.google-apps.document", "text/plain", "text/csv"):
+            cached = await memory.call("get_doc", account, "drive", fid, revision)
+            if cached:
+                evidence.add(cached["title"], cached["date"], cached["url"], cached["text"])
+                continue
         if mime in ("application/vnd.google-apps.document", "application/vnd.google-apps.spreadsheet", "application/vnd.google-apps.presentation"):
             export = "text/plain" if mime.endswith("document") else "text/csv" if mime.endswith("spreadsheet") else "application/pdf"
             raw = await get_bytes(client, token, DRIVE + "/files/" + fid + "/export", {"mimeType": export}, MAX_FILE)
@@ -243,7 +258,9 @@ async def drive_read(client, token, term, evidence, seen):
         if export == "application/pdf":
             evidence.pdf(evidence.add(f.get("name"), f.get("modifiedTime"), url, "PDF-Dokument"), raw)
         else:
-            evidence.add(f.get("name"), f.get("modifiedTime"), url, raw.decode("utf-8", "replace"))
+            sid = evidence.add(f.get("name"), f.get("modifiedTime"), url, raw.decode("utf-8", "replace"))
+            if memory and account and revision and sid and not mime.endswith("spreadsheet"):
+                await memory.call("put_doc", account, "drive", fid, revision, evidence.docs[-1])
 
 def reference_queries(docs):
     found = []
@@ -255,36 +272,49 @@ def reference_queries(docs):
                 found.append(value)
     return [f'"{value}"' for value in found[:2]]
 
-async def research(client, accounts, query):
+async def research(client, accounts, query, memory=None, refresh=False):
     now = datetime.now(TZ)
     first = accounts[0][0]
     key, model = first["gemini_key"], first["model"]
+    fingerprint = None
+    if memory:
+        try:
+            profiles = await asyncio.gather(*(get_json(client, token, GMAIL + "/profile") for _, token in accounts))
+            if all(p.get("historyId") for p in profiles):
+                fingerprint = json.dumps([(a.get("_entry_id"),p["historyId"]) for (a,_),p in zip(accounts,profiles)])
+        except Exception:
+            pass
+        if not refresh and fingerprint:
+            cached = await memory.call("get_answer", query, fingerprint)
+            if cached:
+                return cached
     plan = normalized_plan(await gemini(client, key, model, PLAN, {"question": query, "today": now.date().isoformat(), "timezone": "Europe/Berlin"}), now.date())
     ev = Evidence()
     if not (plan["gmail"] or plan["calendar"] or plan["drive"]):
         raise ResearchError("Keine passende begrenzte Suche erkannt. Bitte konkreter fragen.")
     for settings, token in accounts:
+        account = settings.get("_entry_id")
         mail_seen, drive_seen = set(), set()
         for q in plan["gmail"]:
             try:
-                await mail_read(client, token, settings["email"], q, ev, mail_seen, plan["attachments"])
+                await mail_read(client, token, settings["email"], q, ev, mail_seen, plan["attachments"], memory, account)
             except Exception:
                 ev.warnings.add("Mindestens eine E-Mail-Abfrage war unvollständig oder fehlgeschlagen.")
         if plan["gmail"] and len(ev.docs) < MAX_DOCS:
             # Search for matching shipment/order identifiers discovered in real sources.
             for reference in reference_queries(ev.docs):
                 try:
-                    await mail_read(client, token, settings["email"], reference, ev, mail_seen, plan["attachments"])
+                    await mail_read(client, token, settings["email"], reference, ev, mail_seen, plan["attachments"], memory, account)
                 except Exception:
                     ev.warnings.add("Eine Suche nach Bestell- oder Sendungsnummer war unvollständig.")
         if plan["calendar"]:
             try:
-                await calendar_read(client, token, plan["calendar"], ev)
+                await calendar_read(client, token, plan["calendar"], ev, memory, account)
             except Exception:
                 ev.warnings.add("Mindestens ein Kalenderabruf war unvollständig oder fehlgeschlagen.")
         for term in plan["drive"]:
             try:
-                await drive_read(client, token, term, ev, drive_seen)
+                await drive_read(client, token, term, ev, drive_seen, memory, account)
             except Exception:
                 ev.warnings.add("Mindestens ein Drive-Abruf war unvollständig oder fehlgeschlagen.")
     if not ev.docs:
@@ -299,4 +329,8 @@ async def research(client, accounts, query):
     answer = clean_text(result.get("answer"), 3000)
     if not answer:
         raise ResearchError("KI lieferte keinen Antworttext.")
-    return {"answer": answer, "sources": sources, "warnings": sorted(ev.warnings), "finished_at": datetime.now(TZ).isoformat()}
+    output = {"answer": answer, "sources": sources, "warnings": sorted(ev.warnings), "finished_at": datetime.now(TZ).isoformat(), "memory":{"mode":"live"}}
+    # Calendar and Drive may change independently of Gmail history. Keep answers involving them live.
+    if memory and fingerprint and not plan["calendar"] and not plan["drive"]:
+        await memory.call("put_answer", query, fingerprint, output)
+    return output

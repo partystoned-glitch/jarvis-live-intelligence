@@ -12,10 +12,10 @@ class ReleaseTests(unittest.TestCase):
     def test_metadata(self):
         manifest = json.loads((COMP/'manifest.json').read_text())
         self.assertEqual(manifest['domain'], 'jarvis_live')
-        self.assertEqual(manifest['version'], '0.1.1')
+        self.assertEqual(manifest['version'], '0.1.2')
         self.assertEqual(json.loads((ROOT/'hacs.json').read_text())['homeassistant'], '2026.11.0')
         self.assertTrue(manifest['config_flow'])
-        self.assertIn('BACKEND_VERSION = "0.1.1"', (COMP/'const.py').read_text())
+        self.assertIn('BACKEND_VERSION = "0.1.2"', (COMP/'const.py').read_text())
 
     def test_repository_preparation(self):
         manifest = prepare_repository.prepare('example-owner/jarvis-live')
@@ -39,7 +39,7 @@ class ReleaseTests(unittest.TestCase):
                 for arg in n.args:
                     if isinstance(arg, ast.Dict):
                         commands.extend(v.value for v in arg.values if isinstance(v, ast.Constant) and isinstance(v.value,str))
-        self.assertEqual(set(commands), {'jarvis_live/status', 'jarvis_live/research'})
+        self.assertEqual(set(commands), {'jarvis_live/status', 'jarvis_live/research', 'jarvis_live/memory_status', 'jarvis_live/memory_search', 'jarvis_live/memory_clear'})
 
     def test_readonly_scopes(self):
         tree = ast.parse((COMP/'const.py').read_text())

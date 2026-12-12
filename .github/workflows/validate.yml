@@ -14,7 +14,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
-      - run: python -m unittest -v test_research test_release
+      - run: python -m unittest -v test_research test_release test_memory
   hassfest:
     runs-on: ubuntu-latest
     steps:
