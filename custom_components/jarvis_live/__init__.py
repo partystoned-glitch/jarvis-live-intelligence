@@ -10,26 +10,37 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .const import DOMAIN, BACKEND_VERSION
 from .research import research, ResearchError
 from .memory import Memory, AsyncMemory, digest
+from .geo_runtime import ContactsRuntime, authorized, remove_contacts
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 async def async_setup(hass, config):
-    hass.data.setdefault(DOMAIN, {"entries": {}, "busy": set(), "last": {}})
+    hass.data.setdefault(DOMAIN, {"entries": {}, "busy": set(), "last": {}, "contacts": {}})
     websocket_api.async_register_command(hass, ws_status)
     websocket_api.async_register_command(hass, ws_research)
     websocket_api.async_register_command(hass, ws_memory_status)
     websocket_api.async_register_command(hass, ws_memory_search)
     websocket_api.async_register_command(hass, ws_memory_clear)
+    websocket_api.async_register_command(hass, ws_contacts_status)
+    websocket_api.async_register_command(hass, ws_contacts_search)
+    websocket_api.async_register_command(hass, ws_contacts_refresh)
     return True
 
 async def async_setup_entry(hass, entry):
     impl = await config_entry_oauth2_flow.async_get_config_entry_implementation(hass, entry)
     session = config_entry_oauth2_flow.OAuth2Session(hass, entry, impl)
     hass.data[DOMAIN]["entries"][entry.entry_id] = (entry, session)
+    if authorized(entry):
+        runtime = ContactsRuntime(hass, entry, session)
+        hass.data[DOMAIN]["contacts"][entry.entry_id] = runtime
+        await runtime.start()
     return True
 
 async def async_unload_entry(hass, entry):
     hass.data[DOMAIN]["entries"].pop(entry.entry_id, None)
+    runtime = hass.data[DOMAIN]["contacts"].pop(entry.entry_id, None)
+    if runtime:
+        await runtime.stop()
     return True
 
 def owned(hass, connection):
@@ -51,6 +62,7 @@ def memory_for(hass, owner, entries):
     return AsyncMemory(hass,Memory(path,scope))
 
 async def async_remove_entry(hass, entry):
+    await remove_contacts(hass, entry)
     owner = entry.data.get("owner")
     if owner:
         mem = memory_for(hass,owner,[])
@@ -158,3 +170,50 @@ async def ws_research(hass, connection, msg):
         connection.send_error(msg["id"], "research_failed", "Live-Recherche fehlgeschlagen. Verbindung und Freigaben prüfen.")
     finally:
         state["busy"].discard(user_id)
+
+
+def contacts_owned(hass, connection):
+    return [(e, hass.data[DOMAIN]["contacts"].get(e.entry_id)) for e, _ in owned(hass, connection)]
+
+def contacts_status(hass, connection):
+    return [{"account": e.data.get("email", ""), **(r.status() if r and authorized(e) else {"state":"consent_required"})}
+            for e, r in contacts_owned(hass, connection)]
+
+@websocket_api.websocket_command({vol.Required("type"): "jarvis_live/contacts_status"})
+@callback
+def ws_contacts_status(hass, connection, msg):
+    if not owned(hass, connection):
+        connection.send_error(msg["id"], "unauthorized", "Persönlicher Zugriff nicht eingerichtet.")
+        return
+    connection.send_result(msg["id"], {"version":1,"accounts":contacts_status(hass,connection)})
+
+@websocket_api.websocket_command({vol.Required("type"): "jarvis_live/contacts_search",vol.Required("query"):vol.All(str,vol.Length(min=1,max=160))})
+@callback
+def ws_contacts_search(hass, connection, msg):
+    entries = contacts_owned(hass,connection)
+    if not entries:
+        connection.send_error(msg["id"],"unauthorized","Persönlicher Zugriff nicht eingerichtet.")
+        return
+    query = msg["query"].strip()
+    if not query:
+        connection.send_error(msg["id"],"invalid_query","Bitte einen Ort angeben.")
+        return
+    results = []
+    for e, r in entries:
+        if r and authorized(e) and r.status()["state"] == "ready":
+            results.extend({**x,"account":e.data.get("email","")} for x in r.search(query))
+    connection.send_result(msg["id"],{"version":1,"matches":results[:100],"total":len(results),
+                                      "accounts":contacts_status(hass,connection)})
+
+@websocket_api.websocket_command({vol.Required("type"): "jarvis_live/contacts_refresh"})
+@websocket_api.async_response
+async def ws_contacts_refresh(hass, connection, msg):
+    entries = contacts_owned(hass,connection)
+    if not entries:
+        connection.send_error(msg["id"],"unauthorized","Persönlicher Zugriff nicht eingerichtet.")
+        return
+    await asyncio.gather(*(r.refresh() for e,r in entries if r and authorized(e)))
+    if {e.entry_id for e,_ in entries} != {e.entry_id for e,_ in contacts_owned(hass,connection)}:
+        connection.send_error(msg["id"],"unauthorized","Zugriff geändert.")
+        return
+    connection.send_result(msg["id"],{"version":1,"accounts":contacts_status(hass,connection)})
