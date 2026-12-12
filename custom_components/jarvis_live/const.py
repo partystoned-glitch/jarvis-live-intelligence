@@ -6,4 +6,4 @@ SCOPES = {
 }
 DEFAULT_MODEL = "gemini-3.1-flash-lite"
 
-BACKEND_VERSION = "0.1.4"
+BACKEND_VERSION = "0.1.5"

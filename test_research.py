@@ -55,4 +55,45 @@ class Tests(unittest.TestCase):
             self.assertIn('399,99',out['answer']); self.assertEqual(len(out['sources']),1);self.assertEqual(len(calls),2)
         finally:r.gemini,r.get_json=old1,old2
 
+    def test_local_first_snapshot_skips_network(self):
+        import tempfile
+        from unittest.mock import patch
+        mp = P.with_name("memory.py")
+        ms = importlib.util.spec_from_file_location("memory_test_local", mp)
+        mm = importlib.util.module_from_spec(ms)
+        ms.loader.exec_module(mm)
+        calls = {"google":0,"gemini":0}
+        class Bridge:
+            def __init__(self, path): self.mem=mm.Memory(path,"owner-scope")
+            async def call(self, method, *args): return getattr(self.mem,method)(*args)
+        async def fake_gemini(client,key,model,instruction,payload,extra_parts=None):
+            calls["gemini"]+=1
+            if instruction==r.PLAN:return {"gmail":["Firma"],"drive":["Vertrag"],"attachments":False}
+            return {"answer":"Beispiel AG","source_ids":["S1"]}
+        async def fake_get(client,token,url,params=None):
+            calls["google"]+=1
+            if url.endswith("/messages"):return {"messages":[{"id":"test"}]}
+            if url.endswith("/messages/test"):
+                import base64
+                return {"payload":{"headers":[{"name":"Subject","value":"Vertrag"}],"mimeType":"text/plain","body":{"data":base64.urlsafe_b64encode(b"Beispiel AG").decode()}}}
+            if url.endswith("/files"):return {"files":[]}
+            raise AssertionError(url)
+        accounts=[({"gemini_key":"fake","model":"gemini-test","email":"a@example.invalid","_entry_id":"a"},"fake")]
+        with tempfile.TemporaryDirectory() as tmp:
+            memory=Bridge(pathlib.Path(tmp)/"index.sqlite")
+            memory.mem.prepare()
+            with patch.object(r,"gemini",fake_gemini),patch.object(r,"get_json",fake_get):
+                question="Was ist mein neuer Arbeitgeber?"
+                first=asyncio.run(r.research(None,accounts,question,memory))
+                self.assertTrue(first["memory"]["cache_stored"])
+                before=calls.copy()
+                second=asyncio.run(r.research(None,accounts,question,memory))
+                self.assertEqual(second["memory"]["mode"],"cache")
+                self.assertEqual(second["answer"],first["answer"])
+                self.assertEqual(before,calls)
+                asyncio.run(r.research(None,accounts,question,memory,True))
+                self.assertGreater(calls["gemini"],before["gemini"])
+        self.assertFalse(r.local_snapshot_question("Wann kommt mein Paket?"))
+        self.assertFalse(r.local_snapshot_question("Wer ist aktuell mein Arbeitgeber?"))
+
 if __name__ == '__main__': unittest.main()

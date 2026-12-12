@@ -1,5 +1,5 @@
 {
-  "version": "0.1.4",
+  "version": "0.1.5",
   "channel": "prerelease",
-  "notes": "Enable dated short-lived cached answers for mixed Gmail/Drive/calendar queries (maximum 120 seconds); retain Gmail-history invalidation, sensitive and failed-response exclusions. Reuse unchanged attachment-free mail even when attachment search requested. Local index preserved. No background sync yet."
+  "notes": "Local-first dated snapshots for stable employment questions, up to 10 minutes, partial source-backed results up to 2 minutes with warnings. Time-sensitive questions retain the existing history-checked route. Cache rejection reason included; no source or sensitive answers excluded. Regression test requires zero Google data and Gemini calls on repeat in research(); HA OAuth session checks still precede research. No background sync or semantic retrieval yet."
 }

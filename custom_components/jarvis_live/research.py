@@ -272,12 +272,23 @@ def reference_queries(docs):
                 found.append(value)
     return [f'"{value}"' for value in found[:2]]
 
+def local_snapshot_question(query):
+    q = query.partition("\n")[0].casefold()
+    if re.search(r"\b(?:heute|morgen|gestern|aktuell|gerade|jetzt|neueste[nr]?|liefer\w*|paket\w*|sendung\w*|status|kalender|termin\w*|wann|update|änderung\w*|geändert|offen|bezahlt|kontostand|rechnung\w*)\b",q):
+        return False
+    return bool(re.search(r"\b(?:arbeitgeber|arbeitsvertrag|arbeitsstelle|arbeitsplatz|jobwechsel|gehalt|grundgehalt|vergütung|berufseinstieg|eintrittstermin)\b",q))
+
 async def research(client, accounts, query, memory=None, refresh=False):
     now = datetime.now(TZ)
     first = accounts[0][0]
     key, model = first["gemini_key"], first["model"]
-    fingerprint = None
-    if memory:
+    fingerprint = "local-snapshot-v1" if local_snapshot_question(query) else None
+    cache_reason = "forced_refresh" if refresh else "no_cached_answer"
+    if memory and fingerprint and not refresh:
+        cached = await memory.call("get_answer", query, fingerprint)
+        if cached:
+            return cached
+    if memory and not fingerprint:
         try:
             profiles = await asyncio.gather(*(get_json(client, token, GMAIL + "/profile") for _, token in accounts))
             if all(p.get("historyId") for p in profiles):
@@ -288,6 +299,8 @@ async def research(client, accounts, query, memory=None, refresh=False):
             cached = await memory.call("get_answer", query, fingerprint)
             if cached:
                 return cached
+        if not fingerprint:
+            cache_reason = "fingerprint_unavailable"
     plan = normalized_plan(await gemini(client, key, model, PLAN, {"question": query, "today": now.date().isoformat(), "timezone": "Europe/Berlin"}), now.date())
     ev = Evidence()
     if not (plan["gmail"] or plan["calendar"] or plan["drive"]):
@@ -336,6 +349,12 @@ async def research(client, accounts, query, memory=None, refresh=False):
         if storage and storage["storage_state"] != "ok":
             output["warnings"].append("Lokaler Speicher knapp. Bei Unterschreiten der Reserve pausiert das Indexwachstum; Live-Recherche bleibt verfügbar.")
     if memory and fingerprint:
-        stored = await memory.call("put_answer", query, fingerprint, output, bool(plan["calendar"] or plan["drive"]))
+        local_snapshot = fingerprint == "local-snapshot-v1"
+        rejection = await memory.call("cache_rejection", query, fingerprint, output, local_snapshot)
+        stored = await memory.call("put_answer", query, fingerprint, output, bool(plan["calendar"] or plan["drive"]), local_snapshot)
         output["memory"]["cache_stored"] = stored is True
+        output["memory"]["cache_reason"] = "stored" if stored is True else rejection or "storage_error"
+    else:
+        output["memory"]["cache_stored"] = False
+        output["memory"]["cache_reason"] = cache_reason if memory else "memory_unavailable"
     return output

@@ -103,20 +103,37 @@ class Memory:
         if not row:
             return None
         result = json.loads(row[0])
-        result["memory"] = {"mode":"cache","age_seconds":max(0,int(time.time()-row[1])),"checked_at":result.get("finished_at"),"freshness":"snapshot"}
+        result["memory"] = {"mode":"cache","age_seconds":max(0,int(time.time()-row[1])),"checked_at":result.get("finished_at"),"freshness":"snapshot","cache_path":"local_first" if fingerprint=="local-snapshot-v1" else "history_checked"}
         # Drive and calendar can change independently of Gmail history. The
         # cached reply is a recent, explicitly dated snapshot, not a live check.
         return result
 
-    def put_answer(self, query, fingerprint, result, mixed=False):
-        if not self.can_grow() or not fingerprint or not result.get("sources") or SENSITIVE.search(query+" "+json.dumps(result,ensure_ascii=False)):
+    def cache_rejection(self, query, fingerprint, result, local_snapshot=False):
+        if not self.can_grow():
+            return "storage_paused"
+        if not fingerprint:
+            return "fingerprint_unavailable"
+        if not result.get("sources") or not result.get("answer"):
+            return "no_sources"
+        if SENSITIVE.search(query+" "+json.dumps(result,ensure_ascii=False)):
+            return "sensitive"
+        if any(re.search(r"keine prüfbare",w,re.I) for w in result.get("warnings",[])):
+            return "no_sources"
+        if not local_snapshot and any(re.search(r"fehlgeschlagen|nicht angemeldet|nicht erreichbar",w,re.I) for w in result.get("warnings",[])):
+            return "partial_failure"
+        return None
+
+    def put_answer(self, query, fingerprint, result, mixed=False, local_snapshot=False):
+        if self.cache_rejection(query,fingerprint,result,local_snapshot):
             return False
-        if any(re.search(r"fehlgeschlagen|nicht angemeldet|nicht erreichbar|keine prüfbare",w,re.I) for w in result.get("warnings",[])):
-            return False
+        # A local snapshot is intentionally not a live check. A source-backed
+        # partial answer retains all warnings and has a shorter lifetime.
+        partial = any(re.search(r"fehlgeschlagen|nicht angemeldet|nicht erreichbar",w,re.I) for w in result.get("warnings",[]))
+        lifetime = min(ttl(query),120 if partial else 600) if local_snapshot else min(ttl(query),120 if mixed else 1800)
         now = time.time()
         payload = json.dumps({k:v for k,v in result.items() if k != "memory"}, ensure_ascii=False)
         with self.connect() as db:
-            db.execute("INSERT OR REPLACE INTO answers VALUES(?,?,?,?,?,?)",(self.scope,question_key(query),fingerprint,now,now+min(ttl(query),120 if mixed else 1800),payload))
+            db.execute("INSERT OR REPLACE INTO answers VALUES(?,?,?,?,?,?)",(self.scope,question_key(query),fingerprint,now,now+lifetime,payload))
             db.execute("DELETE FROM answers WHERE scope=? AND qkey NOT IN (SELECT qkey FROM answers WHERE scope=? ORDER BY created DESC LIMIT ?)",(self.scope,self.scope,MAX_ANSWERS))
 
         return True
