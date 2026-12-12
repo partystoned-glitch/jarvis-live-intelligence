@@ -1,5 +1,5 @@
 {
-  "version": "0.1.5",
+  "version": "0.1.6",
   "channel": "prerelease",
-  "notes": "Local-first dated snapshots for stable employment questions, up to 10 minutes, partial source-backed results up to 2 minutes with warnings. Time-sensitive questions retain the existing history-checked route. Cache rejection reason included; no source or sensitive answers excluded. Regression test requires zero Google data and Gemini calls on repeat in research(); HA OAuth session checks still precede research. No background sync or semantic retrieval yet."
+  "notes": "Optional Google People read-only contact synchronization, hourly incremental refresh and deletions, owner-bound local address search/status. Reconfigure the same Google account and explicitly grant contacts.readonly; enable People API first. Existing research scopes unchanged. No Google Maps saved-place sync. Live HA/OAuth verification still required."
 }
