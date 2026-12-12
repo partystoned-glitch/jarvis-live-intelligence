@@ -103,19 +103,23 @@ class Memory:
         if not row:
             return None
         result = json.loads(row[0])
-        result["memory"] = {"mode":"cache","age_seconds":max(0,int(time.time()-row[1])),"checked_at":result.get("finished_at")}
+        result["memory"] = {"mode":"cache","age_seconds":max(0,int(time.time()-row[1])),"checked_at":result.get("finished_at"),"freshness":"snapshot"}
+        # Drive and calendar can change independently of Gmail history. The
+        # cached reply is a recent, explicitly dated snapshot, not a live check.
         return result
 
-    def put_answer(self, query, fingerprint, result):
+    def put_answer(self, query, fingerprint, result, mixed=False):
         if not self.can_grow() or not fingerprint or not result.get("sources") or SENSITIVE.search(query+" "+json.dumps(result,ensure_ascii=False)):
-            return
+            return False
         if any(re.search(r"fehlgeschlagen|nicht angemeldet|nicht erreichbar|keine prüfbare",w,re.I) for w in result.get("warnings",[])):
-            return
+            return False
         now = time.time()
         payload = json.dumps({k:v for k,v in result.items() if k != "memory"}, ensure_ascii=False)
         with self.connect() as db:
-            db.execute("INSERT OR REPLACE INTO answers VALUES(?,?,?,?,?,?)",(self.scope,question_key(query),fingerprint,now,now+ttl(query),payload))
+            db.execute("INSERT OR REPLACE INTO answers VALUES(?,?,?,?,?,?)",(self.scope,question_key(query),fingerprint,now,now+min(ttl(query),120 if mixed else 1800),payload))
             db.execute("DELETE FROM answers WHERE scope=? AND qkey NOT IN (SELECT qkey FROM answers WHERE scope=? ORDER BY created DESC LIMIT ?)",(self.scope,self.scope,MAX_ANSWERS))
+
+        return True
 
     def get_doc(self, account, kind, source_id, revision):
         with self.connect() as db:

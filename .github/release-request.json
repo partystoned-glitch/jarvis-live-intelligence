@@ -1,5 +1,5 @@
 {
-  "version": "0.1.3",
+  "version": "0.1.4",
   "channel": "prerelease",
-  "notes": "Durable local source index, no age/count eviction, FTS5 with fallback, disk reserve and storage status. 5000 expiring cache entries. No full mailbox import or background synchronization yet. HA update and live verification required."
+  "notes": "Enable dated short-lived cached answers for mixed Gmail/Drive/calendar queries (maximum 120 seconds); retain Gmail-history invalidation, sensitive and failed-response exclusions. Reuse unchanged attachment-free mail even when attachment search requested. Local index preserved. No background sync yet."
 }

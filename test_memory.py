@@ -85,3 +85,17 @@ class MemoryTests(unittest.TestCase):
         self.mem.put_doc("a","gmail","new","r",{"title":"Test","text":"neu"})
         self.mem.prepare()
         self.assertEqual(self.mem.status()["indexed"],2501)
+
+    def test_mixed_cache_snapshot(self):
+        r={"answer":"Vertrag gefunden","sources":[{"title":"Test"}],"warnings":[],"finished_at":"test"}
+        self.assertTrue(self.mem.put_answer("Wer ist mein Arbeitgeber?","h",r,True))
+        result=self.mem.get_answer("Wer ist mein Arbeitgeber?","h")
+        self.assertEqual(result["memory"]["freshness"],"snapshot")
+        with self.mem.connect() as db:
+            created,expires=db.execute("SELECT created,expires FROM answers").fetchone()
+        self.assertLessEqual(expires-created,120)
+    def test_failed_or_sensitive_result_not_cached(self):
+        r={"answer":"Test","sources":[{"title":"Test"}],"warnings":["Drive-Abruf fehlgeschlagen"]}
+        self.assertFalse(self.mem.put_answer("Arbeitgeber","h",r,True))
+        self.assertFalse(self.mem.put_answer("Passwort","h",{"answer":"Test","sources":[{}]},True))
+        self.assertEqual(self.mem.status()["cached_answers"],0)

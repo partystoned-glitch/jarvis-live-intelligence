@@ -148,7 +148,7 @@ async def mail_read(client, token, email, query, evidence, seen, attachments, me
         if mid in seen or len(evidence.docs) >= MAX_DOCS:
             continue
         seen.add(mid)
-        if memory and account and not attachments:
+        if memory and account:
             cached = await memory.call("get_doc", account, "gmail", mid, "immutable-no-attachments")
             if cached:
                 evidence.add(cached["title"], cached["date"], cached["url"], cached["text"])
@@ -281,7 +281,7 @@ async def research(client, accounts, query, memory=None, refresh=False):
         try:
             profiles = await asyncio.gather(*(get_json(client, token, GMAIL + "/profile") for _, token in accounts))
             if all(p.get("historyId") for p in profiles):
-                fingerprint = json.dumps([(a.get("_entry_id"),p["historyId"]) for (a,_),p in zip(accounts,profiles)])
+                fingerprint = json.dumps(sorted((a.get("_entry_id") or a.get("email",""),str(p["historyId"])) for (a,_),p in zip(accounts,profiles)))
         except Exception:
             pass
         if not refresh and fingerprint:
@@ -330,11 +330,12 @@ async def research(client, accounts, query, memory=None, refresh=False):
     if not answer:
         raise ResearchError("KI lieferte keinen Antworttext.")
     output = {"answer": answer, "sources": sources, "warnings": sorted(ev.warnings), "finished_at": datetime.now(TZ).isoformat(), "memory":{"mode":"live"}}
-    # Calendar and Drive may change independently of Gmail history. Keep answers involving them live.
+    # Mixed-source answers are explicitly dated snapshots with at most 120 seconds TTL.
     if memory:
         storage = await memory.call("storage")
         if storage and storage["storage_state"] != "ok":
             output["warnings"].append("Lokaler Speicher knapp. Bei Unterschreiten der Reserve pausiert das Indexwachstum; Live-Recherche bleibt verfügbar.")
-    if memory and fingerprint and not plan["calendar"] and not plan["drive"]:
-        await memory.call("put_answer", query, fingerprint, output)
+    if memory and fingerprint:
+        stored = await memory.call("put_answer", query, fingerprint, output, bool(plan["calendar"] or plan["drive"]))
+        output["memory"]["cache_stored"] = stored is True
     return output
