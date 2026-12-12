@@ -189,7 +189,7 @@ def ws_contacts_status(hass, connection, msg):
         return
     connection.send_result(msg["id"], {"version":1,"accounts":contacts_status(hass,connection)})
 
-@websocket_api.websocket_command({vol.Required("type"): "jarvis_live/contacts_search",vol.Required("query"):vol.All(str,vol.Length(min=1,max=160))})
+@websocket_api.websocket_command({vol.Required("type"): "jarvis_live/contacts_search",vol.Required("query"):vol.All(str,vol.Length(min=1,max=160)),vol.Optional("mode",default="address"):vol.In(("address","name","any"))})
 @callback
 def ws_contacts_search(hass, connection, msg):
     entries = contacts_owned(hass,connection)
@@ -198,12 +198,12 @@ def ws_contacts_search(hass, connection, msg):
         return
     query = msg["query"].strip()
     if not query:
-        connection.send_error(msg["id"],"invalid_query","Bitte einen Ort angeben.")
+        connection.send_error(msg["id"],"invalid_query","Bitte einen Namen oder Ort angeben.")
         return
     results = []
     for e, r in entries:
         if r and authorized(e) and r.status()["state"] == "ready":
-            results.extend({**x,"account":e.data.get("email","")} for x in r.search(query))
+            results.extend({**x,"account":e.data.get("email","")} for x in r.search(query,msg["mode"]))
     connection.send_result(msg["id"],{"version":1,"matches":results[:100],"total":len(results),
                                       "accounts":contacts_status(hass,connection)})
 
