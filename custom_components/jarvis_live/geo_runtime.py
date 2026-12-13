@@ -118,11 +118,11 @@ class ContactsRuntime:
                 "added": self.snapshot.get("added"), "changed": self.snapshot.get("changed"),
                 "deleted": self.snapshot.get("deleted"), "error": self.error}
 
-    def search(self, query):
+    def search(self, query, mode="address"):
         # Do not expose old personal data after an unsuccessful or overdue sync.
         if self.stopped or self.status()["state"] != "ready":
             return []
-        return search_addresses(self.snapshot.get("rows", {}), query)
+        return search_addresses(self.snapshot.get("rows", {}), query, mode)
 
 async def remove_contacts(hass, entry):
     await store_for(hass, entry).async_remove()

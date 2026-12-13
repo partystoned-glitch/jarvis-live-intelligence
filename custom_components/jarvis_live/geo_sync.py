@@ -40,15 +40,18 @@ def apply_snapshot(previous, people, full=False):
 def fold(text):
     return "".join(c for c in unicodedata.normalize("NFKD", str(text).casefold()) if not unicodedata.combining(c))
 
-def search_addresses(rows, query):
+def search_addresses(rows, query, mode="address"):
+    """Match address text, contact names, or either; never infer a missing address."""
     words = fold(query).split()
-    if not words:
+    if not words or mode not in ("address", "name", "any"):
         return []
     matches = []
     for rid, row in rows.items():
-        addresses = [a for a in row["addresses"] if all(w in fold(" ".join(a.values())) for w in words)]
-        if addresses:
-            matches.append({"id": rid, "name": row["name"], "addresses": addresses})
+        name = row["name"]
+        name_matches = mode in ("name", "any") and all(w in fold(name) for w in words)
+        address_matches = [a for a in row["addresses"] if all(w in fold(" ".join(a.values())) for w in words)] if mode in ("address", "any") else []
+        if name_matches or address_matches:
+            matches.append({"id": rid, "name": name, "addresses": row["addresses"] if name_matches else address_matches})
     return matches
 
 async def fetch_pages(get, token=None):

@@ -1,5 +1,5 @@
 {
-  "version": "0.1.6",
+  "version": "0.1.7",
   "channel": "prerelease",
-  "notes": "Optional Google People read-only contact synchronization, hourly incremental refresh and deletions, owner-bound local address search/status. Reconfigure the same Google account and explicitly grant contacts.readonly; enable People API first. Existing research scopes unchanged. No Google Maps saved-place sync. Live HA/OAuth verification still required."
+  "notes": "Adds explicit contact name and combined name/address search to the authenticated private contact index. Existing address-only lookup and hourly sync remain unchanged. No new OAuth permissions required. Live HA verification required."
 }

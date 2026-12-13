@@ -36,4 +36,14 @@ class SyncTests(unittest.IsolatedAsyncioTestCase):
     async def test_no_fake_address(self):
         rows=g.apply_snapshot({},[{"resourceName":"people/c1","names":[{"displayName":"Paffrath"}]}])
         self.assertEqual(g.search_addresses(rows,"Paffrath"),[])
+    async def test_name_lookup(self):
+        rows=g.apply_snapshot({},[
+            {"resourceName":"people/c1","names":[{"displayName":"Test Person"}]},
+            {"resourceName":"people/c2","names":[{"displayName":"Other Person"}],"addresses":[{"city":"Test Person"}]}
+        ])
+        self.assertEqual([x["id"] for x in g.search_addresses(rows,"test person","name")],["people/c1"])
+        self.assertEqual(g.search_addresses(rows,"test person","name")[0]["addresses"],[])
+        self.assertEqual([x["id"] for x in g.search_addresses(rows,"test person","address")],["people/c2"])
+        self.assertEqual(len(g.search_addresses(rows,"test person","any")),2)
+        self.assertEqual(g.search_addresses(rows,"test person","invalid"),[])
 if __name__=="__main__":unittest.main()
