@@ -1,5 +1,5 @@
 {
-  "version": "0.1.7",
+  "version": "0.1.8",
   "channel": "prerelease",
-  "notes": "Adds explicit contact name and combined name/address search to the authenticated private contact index. Existing address-only lookup and hourly sync remain unchanged. No new OAuth permissions required. Live HA verification required."
+  "notes": "Private contact profile cards with optional phone, email, birthday, organization and Google-hosted contact photo URL. Full refresh on profile schema change; same contacts.readonly scope. No invented fields. Live verification required."
 }
