@@ -23,11 +23,11 @@ class SyncTests(unittest.IsolatedAsyncioTestCase):
         async def get(p):
             if "syncToken" in p:return 410, {}
             return 200, {"connections":[person(3)],"nextSyncToken":"new"}
-        old={"token":"expired","rows":g.apply_snapshot({},[person(1)])}
+        old={"profile_schema":g.PROFILE_SCHEMA,"token":"expired","rows":g.apply_snapshot({},[person(1)])}
         out=await g.sync_contacts(get,old)
         self.assertEqual(list(out["rows"]),["people/c3"])
     async def test_pagination_error(self):
-        old={"token":"x","rows":g.apply_snapshot({},[person(1)])}
+        old={"profile_schema":g.PROFILE_SCHEMA,"token":"x","rows":g.apply_snapshot({},[person(1)])}
         async def get(p):
             if "pageToken" in p:return 503, {}
             return 200, {"connections":[person(2)],"nextPageToken":"a"}
@@ -46,4 +46,18 @@ class SyncTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([x["id"] for x in g.search_addresses(rows,"test person","address")],["people/c2"])
         self.assertEqual(len(g.search_addresses(rows,"test person","any")),2)
         self.assertEqual(g.search_addresses(rows,"test person","invalid"),[])
+    async def test_profile_upgrade(self):
+        old={"token":"old","rows":g.apply_snapshot({},[person(1)])}
+        async def get(p):
+            self.assertNotIn("syncToken",p)
+            self.assertIn("phoneNumbers",p["personFields"])
+            return 200, {"connections":[{**person(1),"phoneNumbers":[{"value":"+100","type":"mobile"}],"emailAddresses":[{"value":"test@example.invalid"}],"birthdays":[{"date":{"month":3,"day":4}}],"organizations":[{"name":"Example"}],"photos":[{"url":"https://lh3.googleusercontent.com/test","default":False}]}],"nextSyncToken":"fresh"}
+        out=await g.sync_contacts(get,old)
+        self.assertEqual(out["profile_schema"],g.PROFILE_SCHEMA)
+        row=g.search_addresses(out["rows"],"Test 1","name")[0]
+        self.assertEqual(row["phones"][0]["value"],"+100")
+        self.assertEqual(row["birthdays"][0]["year"],0)
+        self.assertEqual(row["photo"],"https://lh3.googleusercontent.com/test")
+        _,bad=g.normalize_person({**person(2),"photos":[{"url":"https://example.invalid/photo"}]})
+        self.assertEqual(bad["photo"],"")
 if __name__=="__main__":unittest.main()
