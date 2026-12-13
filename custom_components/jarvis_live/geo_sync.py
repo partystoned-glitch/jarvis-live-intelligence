@@ -37,7 +37,7 @@ def normalize_person(person):
     photo = ""
     for item in person.get("photos") or []:
         url = item.get("url", "")
-        if not item.get("default") and isinstance(url,str) and re.fullmatch(r"https://(?:lh[0-9]+\\.googleusercontent\\.com|[a-z0-9-]+\\.googleusercontent\\.com)/[^\\s]+",url) and len(url) <= 2000:
+        if not item.get("default") and isinstance(url,str) and re.fullmatch(r"https://(?:lh[0-9]+\.googleusercontent\.com|[a-z0-9-]+\.googleusercontent\.com)/[^\s]+",url) and len(url) <= 2000:
             photo = url
             break
     return rid, {"name":str(name)[:250],"addresses":addresses,
