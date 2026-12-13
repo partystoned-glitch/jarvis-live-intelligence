@@ -5,7 +5,8 @@ import unicodedata
 
 PEOPLE_URL = "https://people.googleapis.com/v1/people/me/connections"
 CONTACT_SCOPE = "https://www.googleapis.com/auth/contacts.readonly"
-FIELDS = "metadata,names,addresses"
+FIELDS = "metadata,names,addresses,phoneNumbers,emailAddresses,birthdays,organizations,photos"
+PROFILE_SCHEMA = 2
 MAX_PAGES = 100
 
 class GeoSyncError(Exception):
@@ -24,7 +25,26 @@ def normalize_person(person):
         clean = {k: str(address[k])[:500] for k in ("formattedValue","streetAddress","city","region","postalCode","country","type") if address.get(k)}
         if clean:
             addresses.append(clean)
-    return rid, {"name": str(name)[:250], "addresses": addresses}
+    def values(field, keys, limit=20):
+        return [{k: str(item[k])[:500] for k in keys if item.get(k)}
+                for item in (person.get(field) or [])[:limit] if isinstance(item, dict)]
+    birthdays = []
+    for item in (person.get("birthdays") or [])[:5]:
+        date = item.get("date") or {}
+        if isinstance(date, dict) and all(type(date.get(k)) is int for k in ("month","day")) and 1 <= date["month"] <= 12 and 1 <= date["day"] <= 31:
+            birthdays.append({"month":date["month"],"day":date["day"],"year":date.get("year",0) if type(date.get("year")) is int and 1 <= date["year"] <= 9999 else 0})
+    # Only actual contact photos, never generic Google avatars. No arbitrary image host.
+    photo = ""
+    for item in person.get("photos") or []:
+        url = item.get("url", "")
+        if not item.get("default") and isinstance(url,str) and re.fullmatch(r"https://(?:lh[0-9]+\\.googleusercontent\\.com|[a-z0-9-]+\\.googleusercontent\\.com)/[^\\s]+",url) and len(url) <= 2000:
+            photo = url
+            break
+    return rid, {"name":str(name)[:250],"addresses":addresses,
+                 "phones":values("phoneNumbers",("value","type","formattedType")),
+                 "emails":values("emailAddresses",("value","type","formattedType")),
+                 "birthdays":birthdays,"organizations":values("organizations",("name","title","department"),5),
+                 "photo":photo}
 
 def apply_snapshot(previous, people, full=False):
     """Apply only after every page was fetched successfully."""
@@ -51,7 +71,7 @@ def search_addresses(rows, query, mode="address"):
         name_matches = mode in ("name", "any") and all(w in fold(name) for w in words)
         address_matches = [a for a in row["addresses"] if all(w in fold(" ".join(a.values())) for w in words)] if mode in ("address", "any") else []
         if name_matches or address_matches:
-            matches.append({"id": rid, "name": name, "addresses": row["addresses"] if name_matches else address_matches})
+            matches.append({"id": rid, **row, "addresses": row["addresses"] if name_matches else address_matches})
     return matches
 
 async def fetch_pages(get, token=None):
@@ -84,11 +104,11 @@ async def fetch_pages(get, token=None):
 
 async def sync_contacts(get, old=None):
     old = old or {}
-    pages, token, full = await fetch_pages(get, old.get("token"))
+    pages, token, full = await fetch_pages(get, old.get("token") if old.get("profile_schema") == PROFILE_SCHEMA else None)
     before = old.get("rows", {})
     rows = apply_snapshot(before, pages, full)
     added = len(rows.keys() - before.keys())
     deleted = len(before.keys() - rows.keys())
     changed = sum(rows[k] != before[k] for k in rows.keys() & before.keys())
-    return {"rows": rows, "token": token, "last_success": datetime.now(timezone.utc).isoformat(),
+    return {"profile_schema": PROFILE_SCHEMA, "rows": rows, "token": token, "last_success": datetime.now(timezone.utc).isoformat(),
             "added": added, "changed": changed, "deleted": deleted}
