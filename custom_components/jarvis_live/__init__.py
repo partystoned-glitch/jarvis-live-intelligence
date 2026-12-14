@@ -11,11 +11,13 @@ from .const import DOMAIN, BACKEND_VERSION
 from .research import research, ResearchError
 from .memory import Memory, AsyncMemory, digest
 from .geo_runtime import ContactsRuntime, authorized, remove_contacts
+from .mail_runtime import setup_mail
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 async def async_setup(hass, config):
     hass.data.setdefault(DOMAIN, {"entries": {}, "busy": set(), "last": {}, "contacts": {}})
+    setup_mail(hass)
     websocket_api.async_register_command(hass, ws_status)
     websocket_api.async_register_command(hass, ws_research)
     websocket_api.async_register_command(hass, ws_memory_status)
