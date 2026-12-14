@@ -12,10 +12,10 @@ class ReleaseTests(unittest.TestCase):
     def test_metadata(self):
         manifest = json.loads((COMP/'manifest.json').read_text())
         self.assertEqual(manifest['domain'], 'jarvis_live')
-        self.assertEqual(manifest['version'], '0.1.8')
+        self.assertEqual(manifest['version'], '0.1.9')
         self.assertEqual(json.loads((ROOT/'hacs.json').read_text())['homeassistant'], '2026.11.0')
         self.assertTrue(manifest['config_flow'])
-        self.assertIn('BACKEND_VERSION = "0.1.8"', (COMP/'const.py').read_text())
+        self.assertIn('BACKEND_VERSION = "0.1.9"', (COMP/'const.py').read_text())
 
     def test_repository_preparation(self):
         manifest = prepare_repository.prepare('example-owner/jarvis-live')
@@ -32,14 +32,14 @@ class ReleaseTests(unittest.TestCase):
             json.loads(p.read_text())
 
     def test_protocol_surface(self):
-        tree = ast.parse((COMP/'__init__.py').read_text())
+        tree = ast.Module(body=ast.parse((COMP/'__init__.py').read_text()).body + ast.parse((COMP/'mail_runtime.py').read_text()).body, type_ignores=[])
         commands = []
         for n in ast.walk(tree):
             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == 'websocket_command':
                 for arg in n.args:
                     if isinstance(arg, ast.Dict):
                         commands.extend(v.value for v in arg.values if isinstance(v, ast.Constant) and isinstance(v.value,str))
-        self.assertEqual(set(commands), {'jarvis_live/status', 'jarvis_live/research', 'jarvis_live/memory_status', 'jarvis_live/memory_search', 'jarvis_live/memory_clear', 'jarvis_live/contacts_status', 'jarvis_live/contacts_search', 'jarvis_live/contacts_refresh'})
+        self.assertEqual(set(commands), {'jarvis_live/status', 'jarvis_live/research', 'jarvis_live/memory_status', 'jarvis_live/memory_search', 'jarvis_live/memory_clear', 'jarvis_live/contacts_status', 'jarvis_live/contacts_search', 'jarvis_live/contacts_refresh', 'jarvis_live/mail_list', 'jarvis_live/mail_read'})
 
     def test_readonly_scopes(self):
         tree = ast.parse((COMP/'const.py').read_text())
