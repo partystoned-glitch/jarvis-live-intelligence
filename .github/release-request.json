@@ -1,5 +1,5 @@
 {
-  "version": "0.1.8",
+  "version": "0.1.9",
   "channel": "prerelease",
-  "notes": "Private contact profile cards with optional phone, email, birthday, organization and Google-hosted contact photo URL. Full refresh on profile schema change; same contacts.readonly scope. No invented fields. Live verification required."
+  "notes": "Direct read-only Gmail mailbox list and message reader using existing owner-bound OAuth. No AI or additional scopes for mailbox retrieval. Bounded results, per-account coverage and no message mutations. Test release; validate on Home Assistant before production use."
 }
