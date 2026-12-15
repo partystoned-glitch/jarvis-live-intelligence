@@ -1,5 +1,5 @@
 {
-  "version": "0.1.9",
+  "version": "0.1.10",
   "channel": "prerelease",
-  "notes": "Direct read-only Gmail mailbox list and message reader using existing owner-bound OAuth. No AI or additional scopes for mailbox retrieval. Bounded results, per-account coverage and no message mutations. Test release; validate on Home Assistant before production use."
+  "notes": "Improved MIME message reader, bounded attachment downloads, optional Google send consent and explicit threaded replies. No automatic sending. Live device and OAuth tests required."
 }
