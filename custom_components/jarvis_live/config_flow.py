@@ -4,7 +4,7 @@ import re
 import voluptuous as vol
 from homeassistant.helpers import config_entry_oauth2_flow, selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from .const import DOMAIN, SCOPES, DEFAULT_MODEL, SEND_SCOPE
+from .const import DOMAIN, SCOPES, DEFAULT_MODEL, SEND_SCOPE, MODIFY_SCOPE
 from .geo_sync import CONTACT_SCOPE
 from homeassistant.config_entries import SOURCE_REAUTH, SOURCE_RECONFIGURE
 
@@ -24,6 +24,8 @@ class OAuth2FlowHandler(config_entry_oauth2_flow.AbstractOAuth2FlowHandler, doma
         scopes = SCOPES | ({CONTACT_SCOPE} if self._settings and self._settings.get("contacts_consent") else set())
         if self._settings and self._settings.get("send_consent"):
             scopes = scopes | {SEND_SCOPE}
+        if self._settings and self._settings.get("modify_consent"):
+            scopes = scopes | {MODIFY_SCOPE}
         return {"scope": " ".join(sorted(scopes)), "access_type": "offline", "prompt": "consent select_account"}
 
     async def async_step_user(self, user_input=None):
@@ -35,8 +37,9 @@ class OAuth2FlowHandler(config_entry_oauth2_flow.AbstractOAuth2FlowHandler, doma
             return self.async_show_form(step_id="reconfigure", data_schema=vol.Schema({
                 vol.Required("contacts_consent", default=entry.data.get("contacts_consent", False)): bool,
                 vol.Required("send_consent", default=entry.data.get("send_consent", False)): bool,
+                vol.Required("modify_consent", default=entry.data.get("modify_consent", False)): bool,
             }))
-        return await self._renew_entry(entry, user_input["contacts_consent"] is True, user_input.get("send_consent") is True)
+        return await self._renew_entry(entry, user_input["contacts_consent"] is True, user_input.get("send_consent") is True, user_input.get("modify_consent") is True)
 
     async def async_step_reauth(self, entry_data):
         return await self.async_step_reauth_confirm()
@@ -45,13 +48,13 @@ class OAuth2FlowHandler(config_entry_oauth2_flow.AbstractOAuth2FlowHandler, doma
         if user_input is None:
             return self.async_show_form(step_id="reauth_confirm", data_schema=vol.Schema({}))
         entry = self._get_reauth_entry()
-        return await self._renew_entry(entry, entry.data.get("contacts_consent") is True, entry.data.get("send_consent") is True)
+        return await self._renew_entry(entry, entry.data.get("contacts_consent") is True, entry.data.get("send_consent") is True, entry.data.get("modify_consent") is True)
 
-    async def _renew_entry(self, entry, contacts_consent, send_consent=False):
+    async def _renew_entry(self, entry, contacts_consent, send_consent=False, modify_consent=False):
         owner = await self.hass.auth.async_get_user(entry.data.get("owner", ""))
         if not owner or not owner.is_active or not owner.is_admin or owner.system_generated or entry.data.get("consent") is not True:
             return self.async_abort(reason="consent_required")
-        self._settings = {"owner": owner.id, "gemini_key": entry.data["gemini_key"], "model": entry.data["model"], "consent": True, "contacts_consent": contacts_consent, "send_consent": send_consent}
+        self._settings = {"owner": owner.id, "gemini_key": entry.data["gemini_key"], "model": entry.data["model"], "consent": True, "contacts_consent": contacts_consent, "send_consent": send_consent, "modify_consent": modify_consent}
         return await super().async_step_user()
 
     async def async_step_owner(self, user_input=None):
@@ -69,7 +72,7 @@ class OAuth2FlowHandler(config_entry_oauth2_flow.AbstractOAuth2FlowHandler, doma
             elif not key or not re.fullmatch(r"gemini-[a-zA-Z0-9._-]{1,70}", model):
                 errors["base"] = "invalid_model"
             else:
-                self._settings = {"owner": owner, "gemini_key": key, "model": model, "consent": True, "contacts_consent": user_input.get("contacts_consent") is True, "send_consent": user_input.get("send_consent") is True}
+                self._settings = {"owner": owner, "gemini_key": key, "model": model, "consent": True, "contacts_consent": user_input.get("contacts_consent") is True, "send_consent": user_input.get("send_consent") is True, "modify_consent": user_input.get("modify_consent") is True}
                 return await super().async_step_user()
         return self.async_show_form(step_id="owner", data_schema=vol.Schema({
             vol.Required("owner"): vol.In(users),
@@ -78,6 +81,7 @@ class OAuth2FlowHandler(config_entry_oauth2_flow.AbstractOAuth2FlowHandler, doma
             vol.Required("consent", default=False): bool,
             vol.Optional("contacts_consent", default=False): bool,
             vol.Optional("send_consent", default=False): bool,
+            vol.Optional("modify_consent", default=False): bool,
         }), errors=errors)
 
     async def async_oauth_create_entry(self, data):
@@ -87,6 +91,8 @@ class OAuth2FlowHandler(config_entry_oauth2_flow.AbstractOAuth2FlowHandler, doma
         required = SCOPES | ({CONTACT_SCOPE} if self._settings.get("contacts_consent") else set())
         if self._settings.get("send_consent"):
             required = required | {SEND_SCOPE}
+        if self._settings.get("modify_consent"):
+            required = required | {MODIFY_SCOPE}
         if not required.issubset(set(str(token.get("scope", "")).split())) or not token.get("refresh_token"):
             return self.async_abort(reason="incomplete_scopes")
         try:

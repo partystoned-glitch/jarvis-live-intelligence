@@ -11,15 +11,17 @@
           "model": "Gemini Modell-ID",
           "consent": "Ich erlaube die Übertragung relevanter Quellen an Gemini und akzeptiere mögliche API-Kosten.",
           "contacts_consent": "Kontaktnamen und Anschriften stündlich synchronisieren (nur Lesen, lokal in Home Assistant gespeichert)",
-          "send_consent": "E-Mail-Antworten aus JARVIS ausdrücklich versenden dürfen"
+          "send_consent": "E-Mail-Antworten aus JARVIS ausdrücklich versenden dürfen",
+          "modify_consent": "E-Mails in den Papierkorb verschieben, archivieren und markieren erlauben"
         }
       },
       "reconfigure": {
         "title": "Google-Freigaben",
-        "description": "Kontakte und E-Mail-Versand optional freigeben. Melde dich mit demselben Google-Konto an.",
+        "description": "Kontakte, E-Mail-Versand und Mailverwaltung optional freigeben. Melde dich mit demselben Google-Konto an.",
         "data": {
           "contacts_consent": "Kontaktnamen und Anschriften stündlich synchronisieren (nur Lesen, lokal in Home Assistant gespeichert)",
-          "send_consent": "E-Mail-Antworten aus JARVIS ausdrücklich versenden dürfen"
+          "send_consent": "E-Mail-Antworten aus JARVIS ausdrücklich versenden dürfen",
+          "modify_consent": "E-Mails in den Papierkorb verschieben, archivieren und markieren erlauben"
         }
       },
       "reauth_confirm": {

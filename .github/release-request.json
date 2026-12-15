@@ -1,5 +1,5 @@
 {
-  "version": "0.1.10",
+  "version": "0.1.11",
   "channel": "prerelease",
-  "notes": "Improved MIME message reader, bounded attachment downloads, optional Google send consent and explicit threaded replies. No automatic sending. Live device and OAuth tests required."
+  "notes": "Optional mailbox management: trash, restore, archive, read/unread and important labels, owner-bound and explicitly authorized. No permanent deletion. Includes 0.1.10 reader, attachments and optional replies. Runtime and device tests required."
 }
