@@ -11,7 +11,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .const import DOMAIN, SEND_SCOPE
+from .const import DOMAIN, SEND_SCOPE, MODIFY_SCOPE
 from .research import GMAIL, get_json, safe_id, mime_parts, decode64, html_text, clean_text, get_bytes
 
 FOLDERS = {"inbox": "INBOX", "unread": "INBOX", "important": "IMPORTANT",
@@ -40,7 +40,7 @@ def row(msg, email):
             "subject": clean_text(h.get("subject") or "(Ohne Betreff)", 300),
             "date": datetime.fromtimestamp(stamp / 1000, timezone.utc).isoformat(),
             "snippet": clean_text(msg.get("snippet"), 600), "unread": "UNREAD" in labels,
-            "important": "IMPORTANT" in labels, "attachment": None,
+            "important": "IMPORTANT" in labels, "attachment": None, "can_modify": False,
             "url": "https://mail.google.com/mail/u/?" + urlencode({"authuser": email}) + "#all/" + mid}
 
 async def list_account(client, entry, session, folder, query, limit):
@@ -62,7 +62,7 @@ async def list_account(client, entry, session, folder, query, limit):
             msg = await get_json(client, token, GMAIL + "/messages/" + mid,
                                  [("format", "metadata"), ("metadataHeaders", "From"),
                                   ("metadataHeaders", "Subject")])
-            return row(msg, entry.data["email"])
+            return {**row(msg, entry.data["email"]), "can_modify": modify_allowed(entry, session)}
     records = await asyncio.gather(*(fetch(x) for x in result.get("messages", [])[:limit]), return_exceptions=True)
     return [x for x in records if isinstance(x, dict)], bool(result.get("nextPageToken")), any(isinstance(x, BaseException) for x in records)
 
@@ -319,7 +319,73 @@ async def ws_mail_reply(hass, connection, msg):
     finally:
         locks.discard(key)
 
+
+def modify_allowed(entry, session):
+    return entry.data.get("modify_consent") is True and MODIFY_SCOPE in str(session.token.get("scope", "")).split()
+
+@websocket_api.websocket_command({vol.Required("type"): "jarvis_live/mail_action",
+    vol.Required("account"): vol.All(str, vol.Length(min=1, max=254)),
+    vol.Required("message_id"): vol.All(str, vol.Length(min=1, max=160)),
+    vol.Required("action"): vol.In(("trash", "untrash", "archive", "read", "unread", "important", "unimportant")),
+    vol.Required("confirm"): True})
+@websocket_api.async_response
+async def ws_mail_action(hass, connection, msg):
+    owned = one_account(hass, connection, msg)
+    if not owned:
+        return
+    entry, session = owned[0]
+    if entry.data.get("modify_consent") is not True:
+        connection.send_error(msg["id"], "modify_not_allowed", "Bitte zuerst die Google-Freigabe zur Mailverwaltung erteilen.")
+        return
+    key = (entry.entry_id, msg["message_id"])
+    locks = hass.data[DOMAIN].setdefault("mail_action_busy", set())
+    if key in locks:
+        connection.send_error(msg["id"], "busy", "Diese Nachricht wird bereits bearbeitet.")
+        return
+    locks.add(key)
+    try:
+        async with asyncio.timeout(35):
+            mid = safe_id(msg["message_id"])
+            await session.async_ensure_token_valid()
+            if not still_authorized(hass, connection, owned, msg["account"]) or not modify_allowed(entry, session):
+                connection.send_error(msg["id"], "modify_not_allowed", "Google-Freigabe zur Mailverwaltung fehlt.")
+                return
+            action = msg["action"]
+            changes = {"archive": {"removeLabelIds": ["INBOX"]},
+                       "read": {"removeLabelIds": ["UNREAD"]},
+                       "unread": {"addLabelIds": ["UNREAD"]},
+                       "important": {"addLabelIds": ["IMPORTANT"]},
+                       "unimportant": {"removeLabelIds": ["IMPORTANT"]}}
+            endpoint = action if action in ("trash", "untrash") else "modify"
+            payload = changes.get(action, {})
+            client = async_get_clientsession(hass)
+            async with client.post(GMAIL + "/messages/" + mid + "/" + endpoint,
+                json=payload, headers={"Authorization": "Bearer " + session.token["access_token"]},
+                allow_redirects=False, timeout=20) as response:
+                if response.status != 200:
+                    connection.send_error(msg["id"], "mail_action_failed", "Gmail hat die Änderung nicht bestätigt.")
+                    return
+                result = await response.json()
+            if result.get("id") != mid:
+                raise ValueError("ID mismatch")
+            labels = set(result.get("labelIds", []))
+            check = {"trash": "TRASH" in labels, "untrash": "TRASH" not in labels,
+                     "archive": "INBOX" not in labels, "read": "UNREAD" not in labels,
+                     "unread": "UNREAD" in labels, "important": "IMPORTANT" in labels,
+                     "unimportant": "IMPORTANT" not in labels}
+            if not check[action]:
+                raise ValueError("Action not confirmed")
+        if not still_authorized(hass, connection, owned, msg["account"]):
+            connection.send_error(msg["id"], "unauthorized", "Zugriff geändert.")
+            return
+        connection.send_result(msg["id"], {"version": 1, "id": mid, "action": action, "ok": True})
+    except Exception:
+        connection.send_error(msg["id"], "mail_action_uncertain", "Änderung nicht bestätigt. Bitte Postfach aktualisieren.")
+    finally:
+        locks.discard(key)
+
 def setup_mail(hass):
+    websocket_api.async_register_command(hass, ws_mail_action)
     websocket_api.async_register_command(hass, ws_mail_list)
     websocket_api.async_register_command(hass, ws_mail_read)
     websocket_api.async_register_command(hass, ws_mail_attachment)
